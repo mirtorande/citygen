@@ -201,13 +201,24 @@ func _terrain_mesh() -> ArrayMesh:
 			var n := noise.get_noise_2dv(center)
 			var fine := noise.get_noise_2dv(center * 7.0)        # per-field shade jitter
 			var shade := clampi(int((fine + 1.0) * 2.0), 0, 3)
+			var lo := minf(minf(q[0].y, q[1].y), minf(q[2].y, q[3].y))
+			var hi := maxf(maxf(q[0].y, q[1].y), maxf(q[2].y, q[3].y))
+			var steep := (hi - lo) / CELL
 			var col := Palette.index(Palette.GRASS, shade)
 			if water >= 3:
-				col = Palette.index(Palette.WATER, 1 if q[0].y == 0.0 and water == 4 else 2)
+				# deep sea, river, shallows
+				var deep := site.has_coast and center.y > site.coast_line(center.x) + 120.0
+				col = Palette.index(Palette.WATER, 0 if deep else (1 if water == 4 else 2))
+			elif site.has_coast and center.y > site.coast_line(center.x) - 35.0:
+				col = Palette.index(Palette.FIELD, 3)                  # beach
+			elif steep > 0.22:
+				col = Palette.index(Palette.EARTH, 2 + (shade & 1))    # bare slopes
 			elif n > 0.35:
 				col = Palette.index(Palette.FOREST, shade)
 			elif n < -0.25:
 				col = Palette.index(Palette.FIELD, shade)
+			elif lo > 30.0:
+				col = Palette.index(Palette.GRASS, 3)                  # dry hilltop grass
 			for tri in [[0, 2, 1], [0, 3, 2]]:
 				var a: Vector3 = q[tri[0]]
 				var b: Vector3 = q[tri[1]]

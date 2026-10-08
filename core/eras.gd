@@ -6,25 +6,27 @@ class_name Eras
 
 const P := preload("res://core/palette.gd")
 
+## Street colours: dirt → paving (darker for lanes, light for main axes and pedestrian
+## zones) → asphalt (dark for motorways, light for local roads).
 const STREET_KINDS := {
-	"path":       {width = 3.0,  color = P.EARTH * 4 + 2},
-	"lane":       {width = 4.0,  color = P.ROAD * 4 + 2},
+	"path":       {width = 3.0,  color = P.EARTH * 4 + 3},
+	"lane":       {width = 4.0,  color = P.ROAD * 4 + 1},
 	"road":       {width = 6.0,  color = P.ROAD * 4 + 2},
-	"cardo":      {width = 9.0,  color = P.ROAD * 4 + 2},
-	"decumanus":  {width = 9.0,  color = P.ROAD * 4 + 2},
+	"cardo":      {width = 9.0,  color = P.ROAD * 4 + 3},
+	"decumanus":  {width = 9.0,  color = P.ROAD * 4 + 3},
 	"street":     {width = 8.0,  color = P.ROAD * 4 + 2},
-	"rettifilo":  {width = 10.0, color = P.ROAD * 4 + 2},
-	"quay":       {width = 8.0,  color = P.STONE * 4 + 1},
+	"rettifilo":  {width = 10.0, color = P.ROAD * 4 + 3},
+	"quay":       {width = 8.0,  color = P.STONE * 4 + 2},
 	"boulevard":  {width = 22.0, color = P.ASPHALT * 4 + 2},
 	"avenue":     {width = 14.0, color = P.ASPHALT * 4 + 2},
-	"local":      {width = 7.0,  color = P.ASPHALT * 4 + 2},
-	"highway":    {width = 26.0, color = P.ASPHALT * 4 + 2},
-	"pedestrian": {width = 6.0,  color = P.ROAD * 4 + 2},
-	"rail":       {width = 8.0,  color = P.SLATE * 4 + 2},
-	"tram":       {width = 3.0,  color = P.GOLD},
-	"palisade":   {width = 2.0,  color = P.TIMBER * 4 + 2},
+	"local":      {width = 7.0,  color = P.ASPHALT * 4 + 3},
+	"highway":    {width = 26.0, color = P.ASPHALT * 4 + 1},
+	"pedestrian": {width = 6.0,  color = P.ROAD * 4 + 3},
+	"rail":       {width = 8.0,  color = P.SLATE * 4 + 0},
+	"tram":       {width = 3.0,  color = P.BRONZE},
+	"palisade":   {width = 2.0,  color = P.TIMBER * 4 + 1},
 	"wall":       {width = 4.0,  color = P.STONE * 4 + 1},
-	"bastion":    {width = 12.0, color = P.STONE * 4 + 1},
+	"bastion":    {width = 12.0, color = P.BRICK * 4 + 1},
 }
 
 ## Kinds that are barriers or infrastructure, never used as house frontage.

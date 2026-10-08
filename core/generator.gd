@@ -329,7 +329,8 @@ func alter(b: CityModel.Building, type: String, note: String, floors := -1, wall
 func ruin(b: CityModel.Building, note: String) -> void:
 	var v := b.current(year)
 	var floors := maxi(1, v.floors / 2) if v.floors > 0 else 0
-	alter(b, "ruin", note, floors, Palette.index(Palette.STONE, 1), Palette.index(Palette.EARTH, 2))
+	# weathered: the same material at its darkest shade, overgrown top
+	alter(b, "ruin", note, floors, Palette.index(Palette.family_of(v.wall), 0), Palette.index(Palette.EARTH, 1))
 
 
 func demolish(b: CityModel.Building, note: String) -> void:
@@ -366,28 +367,30 @@ func _set_version(b: CityModel.Building, type: String, note: String, floors := -
 		capacity += v.residents
 
 
-## Houses get their own shade (and plaster houses sometimes ochre): rows of different
-## facades. A building keeps its colours across versions of the same material family.
+## Varying typologies shift the typology shade by ±1 (plaster houses sometimes turn
+## ochre): rows of different facades that keep the material's character. A building
+## keeps its colours across versions of the same material family (a converted temple
+## stays marble).
 func _vary_wall(b: CityModel.Building, t: Dictionary) -> int:
 	var fam := Palette.family_of(t.wall)
 	var prev := _last_version(b)
 	if prev != null and (Palette.family_of(prev.wall) == fam or
 			(fam == Palette.PLASTER and Palette.family_of(prev.wall) == Palette.OCHRE)):
 		return prev.wall
-	if t.m2 <= 0.0:
+	if not Typologies.varies(t):
 		return t.wall
 	if fam == Palette.PLASTER and rng.randf() < 0.3:
-		fam = Palette.OCHRE
-	return Palette.index(fam, rng.randi() % Palette.SHADES)
+		return Palette.index(Palette.OCHRE, rng.randi() % Palette.SHADES)
+	return Palette.index(fam, t.wall % Palette.SHADES + rng.randi_range(-1, 1))
 
 
 func _vary_roof(b: CityModel.Building, t: Dictionary) -> int:
 	var prev := _last_version(b)
 	if prev != null and Palette.family_of(prev.roof_color) == Palette.family_of(t.roof):
 		return prev.roof_color
-	if t.m2 <= 0.0:
+	if not Typologies.varies(t):
 		return t.roof
-	return Palette.index(Palette.family_of(t.roof), rng.randi() % Palette.SHADES)
+	return Palette.index(Palette.family_of(t.roof), t.roof % Palette.SHADES + rng.randi_range(-1, 1))
 
 
 ## Previous version (the new one is appended after this is called; alter() has already

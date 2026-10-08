@@ -35,6 +35,10 @@ Log of design decisions and the reasons behind them. Update this page whenever a
 - The grid is a fixed cadastre generated once from the seed: streets grow over it, lots are the first row of cells along each street, fronts snapped to the street edge. Planned eras (Roman colonia, commercial grid, Coketown, modern) keep rectangular lots: their geometry is the point.
 - Relaxation is clamped by fixed boundary vertices and checked by a test (no folded or tiny cells).
 
+## Distribution
+- macOS export preset (universal binary, ad-hoc signature, bundle id `com.mirto.citygen`): runs on this Mac; other Macs need a Developer ID signature and notarization.
+- The wiki is plain Markdown read at runtime, so it must be listed in the preset's include filter (non-resource files are not exported by default).
+
 ## Not yet decided
 - Merging cadastre cells for palazzi and convents (today they are rectangles that demolish the cells they cover).
 - Persisting player edits as diffs over the generated history.

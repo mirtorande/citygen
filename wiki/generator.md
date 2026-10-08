@@ -27,7 +27,7 @@ Each era has an **enter operator** that rewrites the inherited city: Roman grid 
 ## Rendering
 Three meshes (terrain, streets, buildings). Each vertex stores *(from_year, to_year, building_id, era_code)* in `CUSTOM0`; the shader collapses what is not standing in the selected year. Buildings are prisms on rectangular or quad footprints with flat, gable, dome or spire roofs: ~20–32 vertices each, landmarks up to ~70.
 
-Colours come from a fixed **64-colour palette**: 16 material families × 4 shades (`core/palette.gd`). Houses pick their own shade (plaster houses sometimes ochre), so a row of houses has different facades; a building keeps its colours across versions of the same material.
+Colours come from a fixed **64-colour palette**: 16 material families × 4 shades (`core/palette.gd`). Each typology names a precise colour (marble temples, travertine churches and stations, brick insulae and factories, lead domes on baths and baroque churches, Brunelleschi-red cathedral dome, glass towers). Housing, warehouses and factories shift by ±1 shade per building, and 30 % of plaster houses are ochre, so a row of houses has different facades; a building keeps its colours across versions of the same material, and a ruin keeps its material at the darkest shade. Streets go from dirt to paving (dark lanes, light main axes and pedestrian zones) to asphalt (dark motorways, light local roads); the terrain has shaded fields, bare steep slopes, beaches, shallows and deep sea.
 
 ## Code map
 - `core/generator.gd`: loop, spatial hashes, placement, demolition, versions.
@@ -40,3 +40,4 @@ Colours come from a fixed **64-colour palette**: 16 material families × 4 shade
 ## Running
 - Viewer: `godot --path citygen` (or open `citygen/project.godot` in the editor and press F5).
 - Tests: `godot --headless --path citygen -s res://tests/run_tests.gd` (determinism, lifespans, every era simulated, palimpsest survivors).
+- Export (macOS, universal, ad-hoc signed): `godot --headless --path citygen --export-release "macOS" export/CityGen.zip`. The preset packs the wiki Markdown (`wiki/*.md`, `wiki/eras/*.md`) and leaves out `tests/`.
