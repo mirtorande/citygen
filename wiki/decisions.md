@@ -29,16 +29,23 @@ Log of design decisions and the reasons behind them. Update this page whenever a
 ## Low-poly look
 - 64-colour fixed palette (`core/palette.gd`): 16 material families × 4 shades, index = family × 4 + shade. Moved up from 16 colours so that facades, roofs and fields can vary within a material without breaking the limited-palette look.
 - Flat shading. Houses ~20–32 vertices (prism + gable roof); landmarks may use more (prism + roof + tower + spire).
+- 16×16 pixel-art patterns that store palette *shade steps* and fixed palette indices, not colours: surfaces get texture (windows, tiles, bricks, furrows) and every pixel stays inside the 64-colour palette. No mipmaps (they would average codes); the shader drops the pattern when a texel gets smaller than ~1.5 pixels.
 
 ## Lots: relaxed grid for organic eras, rectangles for planned ones
 - Organic eras (village → baroque) build houses on cells of a Townscaper-style relaxed quad grid (after Oskar Stålberg): irregular but "almost square" cells give medieval lot patterns without hand-made rules.
 - The grid is a fixed cadastre generated once from the seed: streets grow over it, lots are the first row of cells along each street, fronts snapped to the street edge. Planned eras (Roman colonia, commercial grid, Coketown, modern) keep rectangular lots: their geometry is the point.
 - Relaxation is clamped by fixed boundary vertices and checked by a test (no folded or tiny cells).
+- Palazzi and convents are built on merged cells, chosen by geometry (cell centres inside a street-aligned rectangle) rather than by walking the quad mesh: the relaxed grid's 3- and 5-valent vertices make topological walks fold onto themselves. Courtyards (cortile, cloister) are the cells more than one cell from the block's sides; a convent also reserves the cells in front as its preaching square.
+
+## Water
+- Streets may cross the river (bridges, quays) but never the sea: every street sample, widened by half the street width, is checked against the coastline. Sea-side wall and ring-road segments are simply not built. Covered by a test on a coastal seed.
+
+## UI scale
+- `+` / `−` (keys or buttons) change the window's content scale in steps from 75 % to 200 %, saved in `user://settings.cfg`. The left panel scrolls and the timeline spans the full width so both stay usable at large sizes.
 
 ## Distribution
 - macOS export preset (universal binary, ad-hoc signature, bundle id `com.mirto.citygen`): runs on this Mac; other Macs need a Developer ID signature and notarization.
 - The wiki is plain Markdown read at runtime, so it must be listed in the preset's include filter (non-resource files are not exported by default).
 
 ## Not yet decided
-- Merging cadastre cells for palazzi and convents (today they are rectangles that demolish the cells they cover).
 - Persisting player edits as diffs over the generated history.

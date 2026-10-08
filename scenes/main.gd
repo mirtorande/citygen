@@ -3,6 +3,8 @@ extends Node3D
 ## event log / building history / wiki (right), 3D view in the middle.
 
 const MODES := ["Materials", "Construction era", "Era of current state"]
+const UI_SCALES: Array[float] = [0.75, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0]
+const SETTINGS_PATH := "user://settings.cfg"
 
 var model: CityModel
 var renderer := CityRenderer.new()
@@ -30,12 +32,53 @@ var _tabs: TabContainer
 var _legend: VBoxContainer
 var _event_rows: Array[CityModel.Event] = []
 var _press_pos := Vector2.ZERO
+var _ui_scale := 1.0
+var _scale_label: Label
 
 
 func _ready() -> void:
 	_build_world()
 	_build_ui()
+	_load_ui_scale()
 	_generate()
+
+
+# --- UI scale ------------------------------------------------------------------------------
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	match key.keycode:
+		KEY_PLUS, KEY_EQUAL, KEY_KP_ADD:
+			_step_ui_scale(1)
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			_step_ui_scale(-1)
+
+
+func _step_ui_scale(step: int) -> void:
+	var i := UI_SCALES.find(_ui_scale)
+	if i < 0:
+		i = UI_SCALES.find(1.0)
+	_set_ui_scale(UI_SCALES[clampi(i + step, 0, UI_SCALES.size() - 1)])
+
+
+func _set_ui_scale(s: float) -> void:
+	_ui_scale = s
+	get_window().content_scale_factor = s
+	_scale_label.text = "%d%%" % roundi(s * 100.0)
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("ui", "scale", s)
+	cfg.save(SETTINGS_PATH)
+
+
+func _load_ui_scale() -> void:
+	var cfg := ConfigFile.new()
+	var s := 1.0
+	if cfg.load(SETTINGS_PATH) == OK:
+		s = float(cfg.get_value("ui", "scale", 1.0))
+	_set_ui_scale(s if UI_SCALES.has(s) else 1.0)
 
 
 func _build_world() -> void:
@@ -73,8 +116,14 @@ func _build_ui() -> void:
 
 	# Left: parameters
 	var left := _panel(root, Vector2(10, 10), Vector2(270, 0))
+	left.anchor_bottom = 1.0
+	left.offset_bottom = -10                  # full height: scrolls when the UI is scaled up
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left.add_child(scroll)
 	var lv := VBoxContainer.new()
-	left.add_child(lv)
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(lv)
 	lv.add_child(_title("City generator"))
 	var seed_row := HBoxContainer.new()
 	lv.add_child(seed_row)
@@ -135,7 +184,18 @@ func _build_ui() -> void:
 		l.add_theme_font_size_override("font_size", 12)
 		row.add_child(l)
 		_legend.add_child(row)
-	var help := _label("Left drag: rotate  ·  Right drag: pan  ·  Wheel: zoom  ·  Click: inspect")
+	var scale_row := HBoxContainer.new()
+	lv.add_child(scale_row)
+	scale_row.add_child(_label("UI size"))
+	for step in [-1, 1]:
+		var b := Button.new()
+		b.text = "−" if step < 0 else "+"
+		b.custom_minimum_size.x = 32
+		b.pressed.connect(func(): _step_ui_scale(step))
+		scale_row.add_child(b)
+	_scale_label = _label("")
+	scale_row.add_child(_scale_label)
+	var help := _label("Left drag: rotate  ·  Right drag: pan  ·  Wheel: zoom  ·  Click: inspect  ·  + / −: UI size")
 	help.add_theme_font_size_override("font_size", 11)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lv.add_child(help)
@@ -146,7 +206,7 @@ func _build_ui() -> void:
 	bottom.anchor_bottom = 1.0
 	bottom.anchor_right = 1.0
 	bottom.offset_left = 290
-	bottom.offset_right = -430
+	bottom.offset_right = -10                  # full width: stays usable when the UI is scaled up
 	bottom.offset_top = -78
 	bottom.offset_bottom = -10
 	root.add_child(bottom)
@@ -166,8 +226,14 @@ func _build_ui() -> void:
 	_year_label = _label("")
 	_year_label.add_theme_font_size_override("font_size", 20)
 	_year_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_year_label.clip_text = true
+	_year_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	top_row.add_child(_year_label)
 	_stats_label = _label("")
+	_stats_label.clip_text = true
+	_stats_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top_row.add_child(_stats_label)
 	_slider = HSlider.new()
 	_slider.step = 10
@@ -182,7 +248,7 @@ func _build_ui() -> void:
 	right.offset_left = -420
 	right.offset_right = -10
 	right.offset_top = 10
-	right.offset_bottom = -10
+	right.offset_bottom = -88                  # ends above the timeline
 	root.add_child(right)
 	_tabs = TabContainer.new()
 	right.add_child(_tabs)

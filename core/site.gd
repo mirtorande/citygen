@@ -92,6 +92,11 @@ func is_water(p: Vector2) -> bool:
 	return false
 
 
+## Sea only (the river may be bridged). `margin` keeps a street's half width off the water.
+func is_sea(p: Vector2, margin := 0.0) -> bool:
+	return has_coast and p.y > coast_line(p.x) - 4.0 - margin
+
+
 func in_bounds(p: Vector2, margin := 40.0) -> bool:
 	return absf(p.x) < HALF - margin and absf(p.y) < HALF - margin
 

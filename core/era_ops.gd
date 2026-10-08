@@ -36,6 +36,53 @@ func merge_lots(g: CityGenerator, type: String, note: String, name: String) -> C
 	return null
 
 
+## Landmark on a block of merged cadastre cells along a street inside the walls (organic
+## eras only). Sizes in metres. `edge`: only in the outer part of the walled town.
+## Returns [building, forecourt square or null], or [] when no clean block was found.
+func merge_cells(g: CityGenerator, type: String, note: String, name: String, width: float, depth: float,
+		courtyard: bool, forecourt := 0.0, forecourt_note := "", edge := false) -> Array:
+	if g.era.get("lots", "rect") != "relaxed" or g.walls.size() < 3:
+		return []
+	var wall_r := 0.0
+	for w in g.walls:
+		wall_r += w.distance_to(g.center) / g.walls.size()
+	for attempt in 24:
+		var s := g.random_street(["lane", "road", "street", "rettifilo", "cardo", "decumanus"])
+		if s == null:
+			continue
+		var mid := (s.a + s.b) * 0.5
+		var length := s.a.distance_to(s.b)
+		if length < width * 0.9 or not g.inside_walls(mid) or not g.cadastre.covers(mid):
+			continue
+		if edge and mid.distance_to(g.center) < wall_r * 0.6:
+			continue
+		var side := -1.0 if g.rng.randf() < 0.5 else 1.0
+		var start := g.rng.randf_range(0.0, maxf(0.0, length - width))
+		var res := g.cadastre.patch(start, s.a, s.b, s.width * 0.5, side, width, depth + forecourt,
+			courtyard, forecourt)
+		if res.is_empty():
+			continue
+		var angle := (s.b - s.a).angle()
+		var b := g.place_parts(type, res.parts, angle, note, name)
+		if b == null:
+			continue
+		var court: CityModel.Building = null
+		if not res.forecourt.is_empty():
+			court = g.place_parts("plaza", res.forecourt, angle, forecourt_note, "Piazza " + name)
+		return [b, court]
+	return []
+
+
+## Palazzo with a cortile on merged cells; rectangular merge where there is no cadastre.
+func build_palazzo(g: CityGenerator, note: String, name: String) -> CityModel.Building:
+	var made := merge_cells(g, "palazzo", note + " (cortile, built over %d houses)", name,
+		g.rng.randf_range(20.0, 28.0), g.rng.randf_range(20.0, 26.0), true)
+	if not made.is_empty():
+		return made[0]
+	return merge_lots(g, "palazzo", note + " (%d medieval houses merged)", name)
+
+
+
 func _bridge(g: CityGenerator, name: String) -> void:
 	if not g.site.has_river:
 		return
@@ -87,15 +134,21 @@ func tick_communal(g: CityGenerator) -> void:
 		var b := place_near(g, "church", g.center, "Parish church of %s" % n, true, n, Eras.city_radius(g))
 		if b != null:
 			g.model.log_event(g.year, false, "Church of %s consecrated" % n, PackedInt32Array([b.id]))
-	if g.rng.randf() < 0.03 * f.z and g.walls.size() > 2:
-		var w := g.walls[g.rng.randi() % g.walls.size()]
+	if g.rng.randf() < 0.08 * f.z and g.walls.size() > 2:
 		var order: String = ["Franciscan", "Dominican", "Augustinian", "Servite"][g.rng.randi() % 4]
 		var n := saint(g)
-		var b := place_near(g, "convent", w.lerp(g.center, 0.15), "%s convent at the edge of town, preaching to the poor" % order, true, n, 80.0)
-		if b != null:
-			g.place("plaza", b.center + (g.center - b.center).normalized() * (b.size.y * 0.5 + 25.0), b.angle,
-				"Preaching square in front of the %s convent" % order, Vector2(40, 40), 0, true, "Piazza " + n)
-			g.model.log_event(g.year, false, "The %s friars found the convent of %s" % [order, n], PackedInt32Array([b.id]))
+		var made := merge_cells(g, "convent", "%s convent around a cloister, at the edge of town (%%d houses cleared)" % order,
+			n, g.rng.randf_range(28.0, 34.0), 28.0, true, 14.0, "Preaching square in front of the %s convent" % order, true)
+		if not made.is_empty():
+			g.model.log_event(g.year, false, "The %s friars found the convent of %s, with its cloister and preaching square" % [order, n],
+				PackedInt32Array([made[0].id]))
+		else:
+			var w := g.walls[g.rng.randi() % g.walls.size()]
+			var b := place_near(g, "convent", w.lerp(g.center, 0.15), "%s convent at the edge of town, preaching to the poor" % order, true, n, 80.0)
+			if b != null:
+				g.place("plaza", b.center + (g.center - b.center).normalized() * (b.size.y * 0.5 + 25.0), b.angle,
+					"Preaching square in front of the %s convent" % order, Vector2(40, 40), 0, true, "Piazza " + n)
+				g.model.log_event(g.year, false, "The %s friars found the convent of %s" % [order, n], PackedInt32Array([b.id]))
 	if g.rng.randf() < 0.06 * f.x:
 		var guild: String = GUILDS[g.rng.randi() % GUILDS.size()]
 		var b := place_near(g, "guild_hall", g.center, "Hall of the %s guild" % guild, true, "Arte: " + guild, 220.0)
@@ -155,9 +208,9 @@ func enter_renaissance(g: CityGenerator) -> void:
 
 
 func tick_renaissance(g: CityGenerator) -> void:
-	if g.rng.randf() < 0.18 * (g.forces.x + g.forces.y) * 0.5:
+	if g.rng.randf() < 0.3 * (g.forces.x + g.forces.y) * 0.5:
 		var fam := family(g)
-		var b := merge_lots(g, "palazzo", "Palazzo %s, built by merging %%d medieval houses" % fam, "Palazzo " + fam)
+		var b := build_palazzo(g, "Palazzo %s" % fam, "Palazzo " + fam)
 		if b != null:
 			g.model.log_event(g.year, false, "The %s build their palazzo" % fam, PackedInt32Array([b.id]))
 
@@ -202,9 +255,9 @@ func tick_baroque(g: CityGenerator) -> void:
 		var b := merge_lots(g, "baroque_church", "Domed Baroque church of %s (%%d houses cleared)" % n, n)
 		if b != null:
 			g.model.log_event(g.year, false, "The domed church of %s is built" % n, PackedInt32Array([b.id]))
-	if g.rng.randf() < 0.1 * g.forces.y:
+	if g.rng.randf() < 0.15 * g.forces.y:
 		var fam := family(g)
-		merge_lots(g, "palazzo", "Baroque Palazzo %s (%%d houses cleared)" % fam, "Palazzo " + fam)
+		build_palazzo(g, "Baroque Palazzo %s" % fam, "Palazzo " + fam)
 
 
 # --- commercial expansion ----------------------------------------------------------------------------

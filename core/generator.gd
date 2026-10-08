@@ -196,8 +196,10 @@ func buildings_in(rect_poly: PackedVector2Array) -> Array[CityModel.Building]:
 				continue
 			seen[id] = true
 			var b := model.buildings[id]
-			if not Geometry2D.intersect_polygons(rect_poly, b.corners()).is_empty():
-				out.append(b)
+			for f in b.footprints():
+				if not Geometry2D.intersect_polygons(rect_poly, f).is_empty():
+					out.append(b)
+					break
 	return out
 
 
@@ -263,17 +265,45 @@ func place_poly(type: String, poly: PackedVector2Array, note: String, floors := 
 	var inner: PackedVector2Array = shrunk[0]
 	if not land_ok(poly) or not buildings_in(inner).is_empty() or streets_hit(inner):
 		return null
-	# local frame: x along the front edge
 	var angle := (poly[1] - poly[0]).angle()
-	var c := _poly_center(poly)
+	var frame := _local_frame(poly, angle)
+	return _create(type, frame[0], frame[1], angle, note, floors, false, "", poly)
+
+
+## Landmark made of merged cadastre cells (palazzo with cortile, convent with cloister).
+## Clears ordinary buildings on the cells; fails on streets, water or other landmarks.
+func place_parts(type: String, parts: Array[PackedVector2Array], angle: float, note: String,
+		name: String) -> CityModel.Building:
+	var victims := {}
+	var all := PackedVector2Array()
+	for part in parts:
+		var shrunk := Geometry2D.offset_polygon(part, -0.3)
+		if shrunk.is_empty() or not land_ok(part, 0.35) or streets_hit(shrunk[0]):
+			return null
+		for v in buildings_in(shrunk[0]):
+			if v.landmark and v.current(year).type != "ruin":
+				return null
+			victims[v.id] = v
+		all.append_array(part)
+	var label := name if name != "" else type.replace("_", " ")
+	for v in victims.values():
+		demolish(v, "Demolished to make room for %s" % label)
+	var frame := _local_frame(all, angle)
+	var b := _create(type, frame[0], frame[1], angle, note % victims.size() if note.contains("%d") else note,
+		-1, true, name, PackedVector2Array(), parts)
+	return b
+
+
+## [centre, size] of the points' bounding box in the frame rotated by `angle`.
+func _local_frame(pts: PackedVector2Array, angle: float) -> Array:
+	var c := _poly_center(pts)
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for p in poly:
+	for p in pts:
 		var l := (p - c).rotated(-angle)
 		lo = lo.min(l)
 		hi = hi.max(l)
-	var center := c + ((lo + hi) * 0.5).rotated(angle)
-	return _create(type, center, hi - lo, angle, note, floors, false, "", poly)
+	return [c + ((lo + hi) * 0.5).rotated(angle), hi - lo]
 
 
 ## Places a building, demolishing whatever stands in the way (but never streets).
@@ -301,9 +331,11 @@ func force_place(type: String, c: Vector2, angle: float, note: String, size := V
 
 
 func _create(type: String, c: Vector2, size: Vector2, angle: float, note: String, floors: int,
-		landmark: bool, name: String, poly := PackedVector2Array()) -> CityModel.Building:
+		landmark: bool, name: String, poly := PackedVector2Array(),
+		parts: Array[PackedVector2Array] = []) -> CityModel.Building:
 	var b := model.add_building(c, size, angle, year)
 	b.poly = poly
+	b.parts = parts
 	b.landmark = landmark
 	b.name = name
 	_set_version(b, type, note, floors)
@@ -479,17 +511,19 @@ func _relaxed_lot(s: CityModel.Street, type: String, note: String) -> CityModel.
 # --- streets --------------------------------------------------------------------
 
 ## demolish_blocking: clear buildings in the way (fails if a role landmark blocks).
+## allow_water: may cross the river (bridges, quays); never the sea.
 ## spare_landmarks: walls run past landmarks instead of failing (churches built into walls).
 func add_street(a: Vector2, b: Vector2, kind: String, name := "", demolish_blocking := false,
 		allow_water := false, spare_landmarks := false) -> CityModel.Street:
 	var info: Dictionary = Eras.STREET_KINDS[kind]
 	var poly := _segment_poly(a, b, info.width * 0.5)
-	if not allow_water:
-		var n := int(a.distance_to(b) / 10.0) + 1
-		for i in n + 1:
-			var p := a.lerp(b, float(i) / n)
-			if site.is_water(p) or not site.in_bounds(p, 5.0):
-				return null
+	var n := int(a.distance_to(b) / 10.0) + 1
+	for i in n + 1:
+		var p := a.lerp(b, float(i) / n)
+		if not site.in_bounds(p, 5.0) or site.is_sea(p, info.width * 0.5):
+			return null
+		if not allow_water and site.is_water(p):
+			return null
 	var blockers := buildings_in(poly)
 	if not blockers.is_empty():
 		if not demolish_blocking:

@@ -27,6 +27,9 @@ class Building:
 	var size: Vector2       # x = frontage, y = depth (metres); for polygon lots, local extents
 	var angle: float        # radians, frontage direction
 	var poly := PackedVector2Array()   # explicit quad footprint (cadastre lots), CCW, [0]->[1] = street front
+	## Merged cadastre cells (palazzi, convents): one CCW quad per cell, [0]->[1] parallel
+	## to its roof ridge. center/size/angle then describe the whole block.
+	var parts: Array[PackedVector2Array] = []
 	var built: int
 	var removed: int = FOREVER
 	var landmark: bool = false
@@ -42,6 +45,7 @@ class Building:
 				found = v
 		return found
 
+	## Outline used for hashing and terrain sampling: the quad, or the block's local box.
 	func corners() -> PackedVector2Array:
 		if not poly.is_empty():
 			return poly
@@ -49,19 +53,32 @@ class Building:
 		var ay := Vector2(-sin(angle), cos(angle)) * size.y * 0.5
 		return PackedVector2Array([center - ax - ay, center + ax - ay, center + ax + ay, center - ax + ay])
 
+	## Exact solid footprint(s): what collides and what is rendered.
+	func footprints() -> Array[PackedVector2Array]:
+		if not parts.is_empty():
+			return parts
+		var one: Array[PackedVector2Array] = [corners()]
+		return one
+
 	func contains(p: Vector2) -> bool:
-		if not poly.is_empty():
-			return Geometry2D.is_point_in_polygon(p, poly)
+		if not poly.is_empty() or not parts.is_empty():
+			for f in footprints():
+				if Geometry2D.is_point_in_polygon(p, f):
+					return true
+			return false
 		var d := (p - center).rotated(-angle)
 		return absf(d.x) <= size.x * 0.5 and absf(d.y) <= size.y * 0.5
 
 	func area() -> float:
-		if poly.is_empty():
+		if poly.is_empty() and parts.is_empty():
 			return size.x * size.y
 		var s := 0.0
-		for i in poly.size():
-			s += poly[i].cross(poly[(i + 1) % poly.size()])
-		return absf(s) * 0.5
+		for f in footprints():
+			var a := 0.0
+			for i in f.size():
+				a += f[i].cross(f[(i + 1) % f.size()])
+			s += absf(a) * 0.5
+		return s
 
 
 class Street:

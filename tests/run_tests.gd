@@ -15,6 +15,7 @@ func _init() -> void:
 	_test_every_era_entered(model)
 	_test_palimpsest(model)
 	_test_cadastre()
+	_test_coastal_city()
 	if failures == 0:
 		print("PASS: all city generator tests")
 		quit(0)
@@ -27,6 +28,34 @@ func _check(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		push_error(message)
+
+
+func _test_coastal_city() -> void:
+	# No street, wall, railway or ring road may stand in the sea; the river may be bridged.
+	var params := CityParams.defaults()
+	params.seed = 777
+	params.coast = true
+	var gen := CityGenerator.new()
+	var model := gen.generate(params)
+	var wet := 0
+	for s in model.streets:
+		for i in 11:
+			if gen.site.is_sea(s.a.lerp(s.b, i / 10.0), s.width * 0.5 - 0.01):
+				wet += 1
+				break
+	_check(wet == 0, "%d streets stand in the sea" % wet)
+	# Palazzi and convents on merged cadastre cells: cells never overlap one another.
+	var merged := 0
+	for b in model.buildings:
+		if b.parts.size() < 2:
+			continue
+		merged += 1
+		for i in b.parts.size():
+			for j in range(i + 1, b.parts.size()):
+				var overlap := Geometry2D.intersect_polygons(
+					Geometry2D.offset_polygon(b.parts[i], -0.2)[0], Geometry2D.offset_polygon(b.parts[j], -0.2)[0])
+				_check(overlap.is_empty(), "Building %d: merged cells %d and %d overlap" % [b.id, i, j])
+	_check(merged > 0, "Some landmarks are built on merged cadastre cells")
 
 
 func _test_cadastre() -> void:

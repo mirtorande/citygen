@@ -245,15 +245,10 @@ func frontage_quads(a: Vector2, b: Vector2, half_width: float, side: float) -> P
 	return out
 
 
-## Lot polygon [front0, front1, back1, back0] made of `depth` cells starting from a
-## front-row quad, with the front vertices snapped onto the street edge (a continuous
-## street wall). Empty if the cells do not form a usable convex lot.
-func lot(q: int, a: Vector2, b: Vector2, half_width: float, side: float, depth: int) -> PackedVector2Array:
-	var dir := (b - a).normalized()
-	var nrm := dir.orthogonal() * side
+## Index k of the quad's front edge (vertex k -> k+1): the most street-parallel edge
+## nearest the street. -1 if no edge is roughly parallel.
+func _front_edge(q: int, a: Vector2, dir: Vector2, nrm: Vector2) -> int:
 	var v := quad_points(q)
-	var ids := PackedInt32Array([quads[q * 4], quads[q * 4 + 1], quads[q * 4 + 2], quads[q * 4 + 3]])
-	# front edge: the most street-parallel edge nearest the street
 	var best := -1
 	var best_d := INF
 	for k in 4:
@@ -264,6 +259,120 @@ func lot(q: int, a: Vector2, b: Vector2, half_width: float, side: float, depth: 
 		if d < best_d:
 			best_d = d
 			best = k
+	return best
+
+
+## Block of cells for a large building facing a street: every cell whose centre falls in
+## the street-aligned rectangle [start, start + width] × [0, depth] metres behind the
+## street edge. Selecting by geometry (not by walking the mesh) copes with the grid's
+## irregular vertices and gives organic outlines.
+## The first `forecourt` metres are returned apart (an open square in front, e.g. a
+## convent's preaching square); with `courtyard`, cells more than one cell inside the
+## remaining block are left open (cortile, cloister).
+## Returns {parts, forecourt}: one CCW quad per cell, [0]->[1] parallel to its roof ridge
+## (along the nearest side of the block). The street front is snapped onto the street
+## edge. Empty dictionary if the block is too fragmented.
+func patch(start: float, a: Vector2, b: Vector2, half_width: float, side: float, width: float,
+		depth: float, courtyard: bool, forecourt := 0.0) -> Dictionary:
+	var dir := (b - a).normalized()
+	var nrm := dir.orthogonal() * side
+	var edge := half_width + 0.4
+	var origin := a + dir * start + nrm * edge
+	var cell := TRI * 0.5
+	# candidate cells around the rectangle
+	var corners := [origin, origin + dir * width, origin + dir * width + nrm * depth, origin + nrm * depth]
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for p in corners:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var cells := PackedInt32Array()
+	for x in range(floori(lo.x / HCELL), floori(hi.x / HCELL) + 1):
+		for y in range(floori(lo.y / HCELL), floori(hi.y / HCELL) + 1):
+			for q in _hash.get(Vector2i(x, y), PackedInt32Array()):
+				var rel := centroids[q] - origin
+				var u := rel.dot(dir)
+				var w := rel.dot(nrm)
+				if u >= 0.0 and u <= width and w >= -cell * 0.4 and w <= depth:
+					cells.append(q)
+	if cells.size() < width * depth / (cell * cell) * 0.6:
+		return {}
+	# snap front edges of the first row onto the street edge
+	var moved := {}
+	for q in cells:
+		var k := _front_edge(q, a, dir, nrm)
+		if k < 0:
+			continue
+		var ids := [quads[q * 4 + k], quads[q * 4 + (k + 1) % 4]]
+		var mid := (points[ids[0]] + points[ids[1]]) * 0.5
+		if (mid - a).dot(nrm) - edge > TRI * 0.6:
+			continue
+		for vid in ids:
+			var d := (points[vid] - a).dot(nrm)
+			if d < -TRI * 0.5:
+				return {}
+			moved[vid] = points[vid] - nrm * (d - edge)
+	var parts: Array[PackedVector2Array] = []
+	var court: Array[PackedVector2Array] = []
+	var block := depth - forecourt
+	for q in cells:
+		var rel := centroids[q] - origin
+		var u := rel.dot(dir)
+		var w := rel.dot(nrm) - forecourt
+		var poly := PackedVector2Array()
+		for j in 4:
+			var vid := quads[q * 4 + j]
+			poly.append(moved.get(vid, points[vid]))
+		var area := 0.0
+		for j in 4:
+			area += poly[j].cross(poly[(j + 1) % 4]) * 0.5
+		var cut := area < 8.0 or not _convex(poly)   # sliver left by snapping
+		for p in poly:
+			if (p - a).dot(nrm) < edge - 0.2:
+				cut = true                    # still crosses the street: leave a notch
+		if cut:
+			continue
+		if w < 0.0:
+			court.append(poly)
+			continue
+		# distance to each side of the building block: front, back, left, right
+		var sides := [w, block - w, u, width - u]
+		var nearest := 0
+		for s in 4:
+			if sides[s] < sides[nearest]:
+				nearest = s
+		if courtyard and sides[nearest] > cell * 1.1:
+			continue                          # open courtyard
+		var ridge := dir if nearest < 2 else nrm
+		parts.append(_rotate_to(poly, ridge))
+	if parts.is_empty():
+		return {}
+	return {parts = parts, forecourt = court}
+
+
+## Same quad, vertex order rotated so that edge 0->1 is the one most parallel to `axis`.
+static func _rotate_to(poly: PackedVector2Array, axis: Vector2) -> PackedVector2Array:
+	var best := 0
+	var best_dot := -1.0
+	for k in 4:
+		var dot := absf((poly[(k + 1) % 4] - poly[k]).normalized().dot(axis))
+		if dot > best_dot:
+			best_dot = dot
+			best = k
+	var out := PackedVector2Array()
+	for k in 4:
+		out.append(poly[(best + k) % 4])
+	return out
+
+
+## Lot polygon [front0, front1, back1, back0] made of `depth` cells starting from a
+## front-row quad, with the front vertices snapped onto the street edge (a continuous
+## street wall). Empty if the cells do not form a usable convex lot.
+func lot(q: int, a: Vector2, b: Vector2, half_width: float, side: float, depth: int) -> PackedVector2Array:
+	var dir := (b - a).normalized()
+	var nrm := dir.orthogonal() * side
+	var ids := PackedInt32Array([quads[q * 4], quads[q * 4 + 1], quads[q * 4 + 2], quads[q * 4 + 3]])
+	var best := _front_edge(q, a, dir, nrm)
 	if best < 0:
 		return PackedVector2Array()
 	var f0 := ids[best]
