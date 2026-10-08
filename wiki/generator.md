@@ -1,0 +1,34 @@
+# How the generator works
+
+The city is **simulated forward in 10-year steps** from the founding (1000 BC) to today. Nothing is ever deleted: every building and street stores a lifespan *[built, removed)* and every building keeps a list of **versions** (use, floors, materials, note, era). The timeline slider only filters by year.
+
+## One step
+- **Forces** (mercantile M, political P, religious R) drift towards *user bias + era bias*, with noise.
+- **Population** follows a logistic curve towards the era capacity, scaled by the forces.
+- **Events**: fires, floods, earthquakes, sacks, plagues (1348, 1630), aerial bombing (1940s).
+- **Era tick**: landmarks with probability proportional to the forces (churches ∝ R, palazzi ∝ P+M, guild halls ∝ M…).
+- **Housing balance**: if residents > housing capacity, build homes (era typologies) along streets or add floors inside the walls; if there is too much housing, abandon some → ruins → quarried for spolia.
+
+## Era change
+Each era has an **enter operator** that rewrites the inherited city: Roman grid over the Greek town, temples into churches, amphitheater into a ring of houses, cathedral on the early church, Via Nuova through the medieval fabric, walls into boulevards, factories into museums.
+
+## Growth styles
+- **organic**: short lanes branching from existing streets at irregular angles.
+- **grid**: segments snapped to a lattice (Roman 72 m, modern 90 m).
+- **suburban**: bent loops off arterials, houses with setbacks.
+
+Urban typologies fill each side of a street **contiguously** (row houses, gardens behind); suburban ones land at random points with setbacks.
+
+## Rendering
+Three meshes (terrain, streets, buildings). Each vertex stores *(from_year, to_year, building_id, era_code)* in `CUSTOM0`; the shader collapses what is not standing in the selected year. Buildings are boxes with flat, gable, dome or spire roofs: ~20–32 vertices each, landmarks up to ~70. Colours come from a fixed 16-colour palette.
+
+## Code map
+- `core/generator.gd`: loop, spatial hashes, placement, demolition, versions.
+- `core/eras.gd`: era table + generic growth.
+- `core/era_ops*.gd`: era operators and events.
+- `core/typologies.gd`: building types.
+- `rendering/`: meshes, shader, camera.
+
+## Running
+- Viewer: `godot --path citygen` (or open `citygen/project.godot` in the editor and press F5).
+- Tests: `godot --headless --path citygen -s res://tests/run_tests.gd` (determinism, lifespans, every era simulated, palimpsest survivors).
