@@ -14,6 +14,7 @@ func _init() -> void:
 	_test_lifespans(model)
 	_test_every_era_entered(model)
 	_test_palimpsest(model)
+	_test_cadastre()
 	if failures == 0:
 		print("PASS: all city generator tests")
 		quit(0)
@@ -26,6 +27,28 @@ func _check(condition: bool, message: String) -> void:
 	if not condition:
 		failures += 1
 		push_error(message)
+
+
+func _test_cadastre() -> void:
+	# Relaxation must never fold a cell: every cell stays a convex, counter-clockwise quad
+	# of plausible lot size, on several seeds.
+	for seed in [1, 1234, 98765]:
+		var c := Cadastre.new(seed, Vector2(37, -12), 400.0)
+		var folded := 0
+		var tiny := 0
+		for q in c.quad_count():
+			var p := c.quad_points(q)
+			var area := 0.0
+			for i in 4:
+				area += p[i].cross(p[(i + 1) % 4])
+			area *= 0.5
+			if not Cadastre._convex(p) or area <= 0.0:
+				folded += 1
+			elif area < 10.0:
+				tiny += 1
+		_check(c.quad_count() > 1000, "Cadastre (seed %d) has cells" % seed)
+		_check(folded == 0, "Cadastre (seed %d): %d folded or clockwise cells" % [seed, folded])
+		_check(tiny == 0, "Cadastre (seed %d): %d cells under 10 m2" % [seed, tiny])
 
 
 func _test_determinism(params: Dictionary, model: CityModel) -> void:

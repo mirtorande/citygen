@@ -27,9 +27,14 @@ Log of design decisions and the reasons behind them. Update this page whenever a
 - Everything is a function of the seed and the parameters. All randomness goes through the generator's `RandomNumberGenerator` (`Array.shuffle()` is forbidden: it uses the global RNG).
 
 ## Low-poly look
-- 16-colour fixed palette (`core/palette.gd`), flat shading.
-- Houses ~20–32 vertices (box + gable roof); landmarks may use more (box + roof + tower + spire).
+- 64-colour fixed palette (`core/palette.gd`): 16 material families × 4 shades, index = family × 4 + shade. Moved up from 16 colours so that facades, roofs and fields can vary within a material without breaking the limited-palette look.
+- Flat shading. Houses ~20–32 vertices (prism + gable roof); landmarks may use more (prism + roof + tower + spire).
+
+## Lots: relaxed grid for organic eras, rectangles for planned ones
+- Organic eras (village → baroque) build houses on cells of a Townscaper-style relaxed quad grid (after Oskar Stålberg): irregular but "almost square" cells give medieval lot patterns without hand-made rules.
+- The grid is a fixed cadastre generated once from the seed: streets grow over it, lots are the first row of cells along each street, fronts snapped to the street edge. Planned eras (Roman colonia, commercial grid, Coketown, modern) keep rectangular lots: their geometry is the point.
+- Relaxation is clamped by fixed boundary vertices and checked by a test (no folded or tiny cells).
 
 ## Not yet decided
-- Lot subdivision of whole blocks (Townscaper-style relaxed grid inside blocks) instead of frontage placement.
+- Merging cadastre cells for palazzi and convents (today they are rectangles that demolish the cells they cover).
 - Persisting player edits as diffs over the generated history.

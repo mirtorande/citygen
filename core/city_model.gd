@@ -24,8 +24,9 @@ class Version:
 class Building:
 	var id: int
 	var center: Vector2
-	var size: Vector2       # x = frontage, y = depth (metres)
+	var size: Vector2       # x = frontage, y = depth (metres); for polygon lots, local extents
 	var angle: float        # radians, frontage direction
+	var poly := PackedVector2Array()   # explicit quad footprint (cadastre lots), CCW, [0]->[1] = street front
 	var built: int
 	var removed: int = FOREVER
 	var landmark: bool = false
@@ -42,13 +43,25 @@ class Building:
 		return found
 
 	func corners() -> PackedVector2Array:
+		if not poly.is_empty():
+			return poly
 		var ax := Vector2(cos(angle), sin(angle)) * size.x * 0.5
 		var ay := Vector2(-sin(angle), cos(angle)) * size.y * 0.5
 		return PackedVector2Array([center - ax - ay, center + ax - ay, center + ax + ay, center - ax + ay])
 
 	func contains(p: Vector2) -> bool:
+		if not poly.is_empty():
+			return Geometry2D.is_point_in_polygon(p, poly)
 		var d := (p - center).rotated(-angle)
 		return absf(d.x) <= size.x * 0.5 and absf(d.y) <= size.y * 0.5
+
+	func area() -> float:
+		if poly.is_empty():
+			return size.x * size.y
+		var s := 0.0
+		for i in poly.size():
+			s += poly[i].cross(poly[(i + 1) % poly.size()])
+		return absf(s) * 0.5
 
 
 class Street:

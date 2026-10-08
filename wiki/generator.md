@@ -17,15 +17,23 @@ Each era has an **enter operator** that rewrites the inherited city: Roman grid 
 - **grid**: segments snapped to a lattice (Roman 72 m, modern 90 m).
 - **suburban**: bent loops off arterials, houses with setbacks.
 
-Urban typologies fill each side of a street **contiguously** (row houses, gardens behind); suburban ones land at random points with setbacks.
+## Lots
+- **Relaxed grid (organic eras: village → baroque)**: a Townscaper-style cadastre (`core/cadastre.gd`) covers the 700 m around the founding point. Hexagonal triangular lattice (14 m) → random pairs of triangles merged into quads → every face subdivided into quads → each quad pulled towards a square of its own size and orientation (14 iterations, boundary fixed). Cells are ~6.5 m: one house front.
+- A house lot is the first-row cell along a street plus 0–2 cells behind it (depth from the typology); its front vertices are snapped onto the street edge, so fronts are continuous while side and back boundaries stay irregular. Cells deeper inside the block stay free: gardens and courtyards.
+- **Rectangles (planned eras: Roman, commercial grid, industrial, modern)**: lots placed contiguously along the street from a per-side cursor; suburban types with setbacks at random points.
+- Wide buildings (palazzi, churches, insulae) always use rectangles, also by merging and demolishing smaller lots.
+- *Show cadastre* in the View panel draws the grid.
 
 ## Rendering
-Three meshes (terrain, streets, buildings). Each vertex stores *(from_year, to_year, building_id, era_code)* in `CUSTOM0`; the shader collapses what is not standing in the selected year. Buildings are boxes with flat, gable, dome or spire roofs: ~20–32 vertices each, landmarks up to ~70. Colours come from a fixed 16-colour palette.
+Three meshes (terrain, streets, buildings). Each vertex stores *(from_year, to_year, building_id, era_code)* in `CUSTOM0`; the shader collapses what is not standing in the selected year. Buildings are prisms on rectangular or quad footprints with flat, gable, dome or spire roofs: ~20–32 vertices each, landmarks up to ~70.
+
+Colours come from a fixed **64-colour palette**: 16 material families × 4 shades (`core/palette.gd`). Houses pick their own shade (plaster houses sometimes ochre), so a row of houses has different facades; a building keeps its colours across versions of the same material.
 
 ## Code map
 - `core/generator.gd`: loop, spatial hashes, placement, demolition, versions.
 - `core/eras.gd`: era table + generic growth.
 - `core/era_ops*.gd`: era operators and events.
+- `core/cadastre.gd`: relaxed quad grid and lot extraction.
 - `core/typologies.gd`: building types.
 - `rendering/`: meshes, shader, camera.
 

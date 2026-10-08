@@ -8,6 +8,7 @@ extends RefCounted
 const STEP := 10
 const BCELL := 24.0
 const SCELL := 60.0
+const CADASTRE_RADIUS := 700.0
 
 var model: CityModel
 var site: Site
@@ -36,6 +37,8 @@ var demolitions := 0                           # running count, ops diff it to r
 var open_streets: Array[int] = []             # streets that still have room for new lots
 var street_fails := {}                         # street id -> failed lot attempts this era
 var _cursor := {}                              # street side -> next free frontage offset
+var cadastre: Cadastre                         # relaxed quad grid for organic-era lots
+var _frontage := {}                            # street side -> front-row cadastre quads
 
 
 func generate(params: Dictionary) -> CityModel:
@@ -49,6 +52,7 @@ func generate(params: Dictionary) -> CityModel:
 	base_forces = Vector3(params.mercantile, params.political, params.religious)
 	forces = base_forces
 	center = _find_center()
+	cadastre = Cadastre.new(params.seed, center, CADASTRE_RADIUS)
 	grid_angle = rng.randf_range(-0.25, 0.25)
 	year = params.start_year
 	while year <= params.end_year:
@@ -251,6 +255,26 @@ func place(type: String, c: Vector2, angle: float, note: String, size := Vector2
 		return null
 	return _create(type, c, size, angle, note, floors, landmark, name)
 
+## Places a building on an explicit quad footprint (a cadastre lot, [0]->[1] = front).
+func place_poly(type: String, poly: PackedVector2Array, note: String, floors := -1) -> CityModel.Building:
+	var shrunk := Geometry2D.offset_polygon(poly, -0.3)
+	if shrunk.is_empty():
+		return null
+	var inner: PackedVector2Array = shrunk[0]
+	if not land_ok(poly) or not buildings_in(inner).is_empty() or streets_hit(inner):
+		return null
+	# local frame: x along the front edge
+	var angle := (poly[1] - poly[0]).angle()
+	var c := _poly_center(poly)
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for p in poly:
+		var l := (p - c).rotated(-angle)
+		lo = lo.min(l)
+		hi = hi.max(l)
+	var center := c + ((lo + hi) * 0.5).rotated(angle)
+	return _create(type, center, hi - lo, angle, note, floors, false, "", poly)
+
 
 ## Places a building, demolishing whatever stands in the way (but never streets).
 func force_place(type: String, c: Vector2, angle: float, note: String, size := Vector2.ZERO,
@@ -277,8 +301,9 @@ func force_place(type: String, c: Vector2, angle: float, note: String, size := V
 
 
 func _create(type: String, c: Vector2, size: Vector2, angle: float, note: String, floors: int,
-		landmark: bool, name: String) -> CityModel.Building:
+		landmark: bool, name: String, poly := PackedVector2Array()) -> CityModel.Building:
 	var b := model.add_building(c, size, angle, year)
+	b.poly = poly
 	b.landmark = landmark
 	b.name = name
 	_set_version(b, type, note, floors)
@@ -304,7 +329,7 @@ func alter(b: CityModel.Building, type: String, note: String, floors := -1, wall
 func ruin(b: CityModel.Building, note: String) -> void:
 	var v := b.current(year)
 	var floors := maxi(1, v.floors / 2) if v.floors > 0 else 0
-	alter(b, "ruin", note, floors, Palette.STONE, Palette.EARTH)
+	alter(b, "ruin", note, floors, Palette.index(Palette.STONE, 1), Palette.index(Palette.EARTH, 2))
 
 
 func demolish(b: CityModel.Building, note: String) -> void:
@@ -315,7 +340,7 @@ func demolish(b: CityModel.Building, note: String) -> void:
 	if v != null:
 		capacity -= v.residents
 	b.removed = year
-	model.add_version(b, year, era_id, "demolished", 0, Palette.EARTH, Palette.EARTH, CityModel.Roof.FLAT, note)
+	model.add_version(b, year, era_id, "demolished", 0, Palette.index(Palette.EARTH, 2), Palette.index(Palette.EARTH, 2), CityModel.Roof.FLAT, note)
 	var pos: int = _active[b.id]
 	var last := _active_list[_active_list.size() - 1]
 	_active_list[pos] = last
@@ -331,11 +356,44 @@ func _set_version(b: CityModel.Building, type: String, note: String, floors := -
 	var t := Typologies.get_type(type)
 	if floors < 0:
 		floors = rng.randi_range(t.f[0], t.f[1])
-	var v := model.add_version(b, year, era_id, type, floors,
-		t.wall if wall < 0 else wall, t.roof if roof_color < 0 else roof_color, t.shape, note)
+	if wall < 0:
+		wall = _vary_wall(b, t)
+	if roof_color < 0:
+		roof_color = _vary_roof(b, t)
+	var v := model.add_version(b, year, era_id, type, floors, wall, roof_color, t.shape, note)
 	if t.m2 > 0.0:
-		v.residents = b.size.x * b.size.y * maxi(floors, 1) / t.m2
+		v.residents = b.area() * maxi(floors, 1) / t.m2
 		capacity += v.residents
+
+
+## Houses get their own shade (and plaster houses sometimes ochre): rows of different
+## facades. A building keeps its colours across versions of the same material family.
+func _vary_wall(b: CityModel.Building, t: Dictionary) -> int:
+	var fam := Palette.family_of(t.wall)
+	var prev := _last_version(b)
+	if prev != null and (Palette.family_of(prev.wall) == fam or
+			(fam == Palette.PLASTER and Palette.family_of(prev.wall) == Palette.OCHRE)):
+		return prev.wall
+	if t.m2 <= 0.0:
+		return t.wall
+	if fam == Palette.PLASTER and rng.randf() < 0.3:
+		fam = Palette.OCHRE
+	return Palette.index(fam, rng.randi() % Palette.SHADES)
+
+
+func _vary_roof(b: CityModel.Building, t: Dictionary) -> int:
+	var prev := _last_version(b)
+	if prev != null and Palette.family_of(prev.roof_color) == Palette.family_of(t.roof):
+		return prev.roof_color
+	if t.m2 <= 0.0:
+		return t.roof
+	return Palette.index(Palette.family_of(t.roof), rng.randi() % Palette.SHADES)
+
+
+## Previous version (the new one is appended after this is called; alter() has already
+## dropped a same-year version).
+func _last_version(b: CityModel.Building) -> CityModel.Version:
+	return null if b.versions.is_empty() else b.versions[-1]
 
 
 ## Fills both sides of a street with lots of the given typology.
@@ -362,6 +420,8 @@ func frontage(s: CityModel.Street, type: String, note: String, spacing_jitter :=
 ## a random point. Returns the building or null.
 func lot_on(s: CityModel.Street, type: String, note: String, setback := 0.5) -> CityModel.Building:
 	var t := Typologies.get_type(type)
+	if setback < 2.0 and t.w[1] <= 10 and era.get("lots", "rect") == "relaxed" and cadastre.covers((s.a + s.b) * 0.5):
+		return _relaxed_lot(s, type, note)
 	var dir := (s.b - s.a).normalized()
 	var nrm := Vector2(-dir.y, dir.x)
 	var w := rng.randf_range(t.w[0], t.w[1])
@@ -385,6 +445,32 @@ func lot_on(s: CityModel.Street, type: String, note: String, setback := 0.5) -> 
 	if b != null and setback < 2.0:
 		_cursor[key] = along + w * 0.5 + 0.1
 	return b
+
+
+## Lot made of relaxed-grid cells in the first row along one side of the street.
+## Tries a few front cells; cells that can never form a lot here are pruned, so a
+## street saturates only when its whole frontage is built or unusable.
+func _relaxed_lot(s: CityModel.Street, type: String, note: String) -> CityModel.Building:
+	var t := Typologies.get_type(type)
+	var depth := clampi(roundi((t.d[0] + t.d[1]) * 0.5 / (Cadastre.TRI * 0.5)), 1, 3)
+	for attempt in 6:
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var key := s.id * 2 + (1 if side > 0 else 0)
+		if not _frontage.has(key):
+			_frontage[key] = cadastre.frontage_quads(s.a, s.b, s.width * 0.5, side)
+		var cands: PackedInt32Array = _frontage[key]
+		if cands.is_empty():
+			continue
+		var i := rng.randi() % cands.size()
+		var poly := cadastre.lot(cands[i], s.a, s.b, s.width * 0.5, side, depth)
+		if poly.is_empty():
+			cands.remove_at(i)
+			_frontage[key] = cands
+			continue
+		var b := place_poly(type, poly, note)
+		if b != null:
+			return b
+	return null
 
 
 # --- streets --------------------------------------------------------------------

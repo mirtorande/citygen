@@ -66,6 +66,7 @@ func enter_polis(g: CityGenerator) -> void:
 	if g.forces.y > 0.6:
 		g.era = g.era.duplicate()
 		g.era.style = "grid"
+		g.era.lots = "rect"
 		g.model.log_event(g.year, false, "A Hippodamian grid is laid out for the new quarters")
 	g.model.log_event(g.year, true, "The settlement becomes a polis: acropolis, agora and stone walls")
 

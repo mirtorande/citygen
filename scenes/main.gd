@@ -120,6 +120,8 @@ func _build_ui() -> void:
 		mode.add_item(m)
 	mode.item_selected.connect(func(i): renderer.set_mode(i); _legend.visible = i > 0)
 	lv.add_child(mode)
+	var grid := _check(lv, "Show cadastre (relaxed grid)", false)
+	grid.toggled.connect(renderer.set_cadastre_visible)
 	_legend = VBoxContainer.new()
 	_legend.visible = false
 	lv.add_child(_legend)
@@ -257,7 +259,7 @@ func _generate() -> void:
 	var gen := CityGenerator.new()
 	model = gen.generate(params)
 	var t1 := Time.get_ticks_msec()
-	renderer.build(model, gen.site)
+	renderer.build(model, gen.site, gen.cadastre)
 	var t2 := Time.get_ticks_msec()
 	_status.text = "%d buildings, %d streets, %d events\nsimulated in %d ms, meshed in %d ms" % [
 		model.buildings.size(), model.streets.size(), model.events.size(), t1 - t0, t2 - t1]

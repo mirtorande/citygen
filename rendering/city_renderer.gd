@@ -7,7 +7,13 @@ extends Node3D
 const FLOOR_H := 3.2
 const CELL := 20.0
 const WALL_HEIGHT := {"palisade": 3.0, "wall": 9.0, "bastion": 7.0}
-const ERA_PALETTE := [12, 4, 11, 10, 15, 13, 9, 8, 3, 1, 6, 7, 14, 2, 0, 5]
+## Era colours for the "construction era" views: 15 eras, distinct families.
+const ERA_PALETTE := [
+	Palette.TIMBER * 4 + 3, Palette.EARTH * 4 + 1, Palette.MARBLE, Palette.BRICK * 4 + 2,
+	Palette.GOLD, Palette.SLATE * 4 + 3, Palette.TERRACOTTA * 4 + 2, Palette.PLASTER * 4 + 3,
+	Palette.OCHRE * 4 + 2, Palette.WATER * 4 + 3, Palette.BRICK * 4 + 0, Palette.COPPER,
+	Palette.ASPHALT * 4 + 3, Palette.FIELD * 4 + 2, Palette.GLASS * 4 + 2, Palette.FOREST * 4 + 3,
+]
 
 var material := ShaderMaterial.new()
 var terrain_material := StandardMaterial3D.new()
@@ -17,6 +23,8 @@ var model: CityModel
 var _heights := PackedFloat32Array()
 var _n := 0
 var _era_index := {}
+var _cadastre_node: MeshInstance3D
+var _cadastre_visible := false
 
 # vertex streams for the current mesh being built
 var _v := PackedVector3Array()
@@ -41,7 +49,7 @@ func _init() -> void:
 		_era_index[Eras.LIST[i].id] = i
 
 
-func build(m: CityModel, s: Site) -> void:
+func build(m: CityModel, s: Site, cadastre: Cadastre) -> void:
 	model = m
 	site = s
 	for c in get_children():
@@ -56,6 +64,37 @@ func build(m: CityModel, s: Site) -> void:
 	for b in model.buildings:
 		_building(b)
 	_add_mesh("Buildings", _commit(), material)
+	_cadastre_node = _cadastre_mesh(cadastre)
+	_cadastre_node.visible = _cadastre_visible
+	add_child(_cadastre_node)
+
+
+func set_cadastre_visible(on: bool) -> void:
+	_cadastre_visible = on
+	if _cadastre_node != null:
+		_cadastre_node.visible = on
+
+
+## Relaxed-grid edges draped on the terrain (design overlay).
+func _cadastre_mesh(cadastre: Cadastre) -> MeshInstance3D:
+	var segs := cadastre.edge_segments()
+	var v := PackedVector3Array()
+	v.resize(segs.size())
+	for i in segs.size():
+		v[i] = Vector3(segs[i].x, height(segs[i]) + 0.35, segs[i].y)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Palette.color(Palette.index(Palette.METAL, 0))
+	var mi := MeshInstance3D.new()
+	mi.name = "Cadastre"
+	mi.mesh = mesh
+	mi.material_override = mat
+	return mi
 
 
 func set_year(y: float) -> void:
@@ -159,15 +198,16 @@ func _terrain_mesh() -> ArrayMesh:
 					water += 1
 				q.append(Vector3(-Site.HALF + p[k].x * CELL, h, -Site.HALF + p[k].z * CELL))
 			var center := Vector2(q[0].x + CELL * 0.5, q[0].z + CELL * 0.5)
-			var col := Palette.GRASS
+			var n := noise.get_noise_2dv(center)
+			var fine := noise.get_noise_2dv(center * 7.0)        # per-field shade jitter
+			var shade := clampi(int((fine + 1.0) * 2.0), 0, 3)
+			var col := Palette.index(Palette.GRASS, shade)
 			if water >= 3:
-				col = Palette.WATER
-			else:
-				var n := noise.get_noise_2dv(center)
-				if n > 0.35:
-					col = Palette.FOREST
-				elif n < -0.25:
-					col = Palette.FIELD
+				col = Palette.index(Palette.WATER, 1 if q[0].y == 0.0 and water == 4 else 2)
+			elif n > 0.35:
+				col = Palette.index(Palette.FOREST, shade)
+			elif n < -0.25:
+				col = Palette.index(Palette.FIELD, shade)
 			for tri in [[0, 2, 1], [0, 3, 2]]:
 				var a: Vector3 = q[tri[0]]
 				var b: Vector3 = q[tri[1]]
